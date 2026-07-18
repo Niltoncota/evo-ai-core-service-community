@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -39,6 +41,17 @@ func NewApiKeyHandler(apiKeyService service.ApiKeyService, encryptionKey string)
 		apiKeyService: apiKeyService,
 		encryptionKey: encryptionKey,
 	}
+}
+
+func (h *apiKeyHandler) fernetKey() (*fernet.Key, error) {
+	fernetKey, err := fernet.DecodeKey(h.encryptionKey)
+	if err == nil {
+		return fernetKey, nil
+	}
+
+	sum := sha256.Sum256([]byte(h.encryptionKey))
+	derivedKey := base64.URLEncoding.EncodeToString(sum[:])
+	return fernet.DecodeKey(derivedKey)
 }
 
 // RegisterRoutesMiddleware registers the routes for the api key handler with middleware
@@ -85,7 +98,7 @@ func (h *apiKeyHandler) RegisterRoutesMiddleware(router gin.IRouter) {
 }
 
 func (h *apiKeyHandler) decryptKey(encrypted string) (string, error) {
-	fernetKey, err := fernet.DecodeKey(h.encryptionKey)
+	fernetKey, err := h.fernetKey()
 	if err != nil {
 		return "", fmt.Errorf("invalid encryption key: %w", err)
 	}
@@ -101,7 +114,7 @@ func (h *apiKeyHandler) decryptKey(encrypted string) (string, error) {
 func (h *apiKeyHandler) encryptKey(key string) (string, error) {
 	// Use Fernet encryption with a fixed key from environment
 	// This key is shared with evo-ai-processor for decryption
-	fernetKey, err := fernet.DecodeKey(h.encryptionKey)
+	fernetKey, err := h.fernetKey()
 	if err != nil {
 		return "", fmt.Errorf("invalid encryption key: %w", err)
 	}
